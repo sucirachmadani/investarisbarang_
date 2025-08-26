@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 import '../../bloc/peminjaman/peminjaman_bloc.dart';
 import '../../bloc/peminjaman/peminjaman_event.dart';
@@ -8,195 +10,87 @@ import '../../bloc/peminjaman/peminjaman_state.dart';
 import '../../model/peminjaman_model.dart';
 import 'dialog_tambah_peminjaman.dart';
 
-class RiwayatPeminjamanPage extends StatefulWidget {
+class RiwayatPeminjamanPage extends StatelessWidget {
   const RiwayatPeminjamanPage({super.key});
-
-  @override
-  State<RiwayatPeminjamanPage> createState() => _RiwayatPeminjamanPageState();
-}
-
-class _RiwayatPeminjamanPageState extends State<RiwayatPeminjamanPage> {
-  String _searchQuery = '';
-  String _filterStatus = 'Semua';
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F6F9),
       appBar: AppBar(
-        title: const Text(
-          'Sistem Informasi Peminjaman dan Pengembalian Barang Inventaris',
-          style: TextStyle(fontSize: 16),
-        ),
+        title: const Text('Riwayat Peminjaman'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () {
-              context.read<PeminjamanBloc>().add(LoadPeminjaman());
+            icon: const Icon(Icons.picture_as_pdf),
+            tooltip: 'Export ke PDF',
+            onPressed: () async {
+              final state = context.read<PeminjamanBloc>().state;
+              if (state.list.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Tidak ada data untuk diekspor')),
+                );
+                return;
+              }
+              final pdf = await generatePDF(state.list);
+              await Printing.layoutPdf(onLayout: (format) async => pdf.save());
             },
           ),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(100),
-          child: Padding(
-            padding: const EdgeInsets.all(12.0),
-            child: Column(
-              children: [
-                TextField(
-                  decoration: const InputDecoration(
-                    hintText: 'Cari nama atau barang...',
-                    prefixIcon: Icon(Icons.search),
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (value) {
-                    setState(() {
-                      _searchQuery = value.toLowerCase();
-                    });
-                  },
-                ),
-                const SizedBox(height: 8),
-                DropdownButton<String>(
-                  value: _filterStatus,
-                  items: ['Semua', 'Belum dikembalikan', 'Sudah dikembalikan']
-                      .map((status) => DropdownMenuItem(
-                    value: status,
-                    child: Text(status),
-                  ))
-                      .toList(),
-                  onChanged: (value) {
-                    setState(() {
-                      _filterStatus = value!;
-                    });
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
       body: BlocBuilder<PeminjamanBloc, PeminjamanState>(
         builder: (context, state) {
-          if (state.isLoading) {
-            return const Center(child: CircularProgressIndicator());
+          if (state.list.isEmpty) {
+            return const Center(child: Text('Belum ada data peminjaman.'));
           }
-
-          var filteredList = state.list.where((data) {
-            final matchesSearch =
-                data.nama.toLowerCase().contains(_searchQuery) ||
-                    data.barang.toLowerCase().contains(_searchQuery);
-            final matchesFilter = _filterStatus == 'Semua'
-                ? true
-                : _filterStatus == 'Sudah dikembalikan'
-                ? data.dikembalikan
-                : !data.dikembalikan;
-            return matchesSearch && matchesFilter;
-          }).toList();
-
-          if (filteredList.isEmpty) {
-            return const Center(child: Text('Data tidak ditemukan.'));
-          }
-
           return ListView.builder(
-            padding: const EdgeInsets.only(bottom: 80),
-            itemCount: filteredList.length,
+            itemCount: state.list.length,
             itemBuilder: (context, index) {
-              final data = filteredList[index];
-              final originalIndex = state.list.indexOf(data);
-
-              return Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Colors.black12,
-                      blurRadius: 6,
-                      offset: Offset(0, 2),
-                    ),
-                  ],
+              final item = state.list[index];
+              return ListTile(
+                title: Text(item.nama),
+                subtitle: Text(
+                  'Barang: ${item.barang}\n'
+                      'Jumlah: ${item.jumlah}\n'
+                      'Pinjam: ${DateFormat.yMMMd().format(item.tanggalPinjam)}\n'
+                      'Kembali: ${DateFormat.yMMMd().format(item.tanggalKembali)}\n'
+                      'Status: ${item.dikembalikan ? "Dikembalikan" : "Belum dikembalikan"}',
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                isThreeLine: true,
+                trailing: Wrap(
+                  spacing: 8,
                   children: [
-                    Text(
-                      '${data.nama} - ${data.barang}',
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold),
+                    if (!item.dikembalikan)
+                      IconButton(
+                        icon: const Icon(Icons.check),
+                        tooltip: 'Tandai Dikembalikan',
+                        onPressed: () {
+                          context.read<PeminjamanBloc>().add(
+                            TandaiDikembalikan(index),
+                          );
+                        },
+                      ),
+                    IconButton(
+                      icon: const Icon(Icons.edit),
+                      tooltip: 'Edit Data',
+                      onPressed: () async {
+                        final updated = await showDialog<PeminjamanModel>(
+                          context: context,
+                          builder: (_) => DialogTambahPeminjaman(editData: item),
+                        );
+                        if (updated != null) {
+                          context.read<PeminjamanBloc>().add(
+                            EditPeminjaman(index: index, dataBaru: updated),
+                          );
+                        }
+                      },
                     ),
-                    const SizedBox(height: 6),
-                    Text('Tanggal Pinjam: ${DateFormat.yMMMd().format(data.tanggalPinjam)}'),
-                    Text('Tanggal Kembali: ${DateFormat.yMMMd().format(data.tanggalKembali)}'),
-                    Text('File Surat: ${data.fileSurat}'),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              data.dikembalikan
-                                  ? Icons.check_circle
-                                  : Icons.schedule,
-                              color: data.dikembalikan
-                                  ? Colors.green
-                                  : Colors.orange,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              data.dikembalikan
-                                  ? 'Sudah dikembalikan'
-                                  : 'Belum dikembalikan',
-                              style: TextStyle(
-                                color: data.dikembalikan
-                                    ? Colors.green
-                                    : Colors.orange,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit, color: Colors.blue),
-                              onPressed: () {
-                                showDialog(
-                                  context: context,
-                                  builder: (context) => BlocProvider.value(
-                                    value: context.read<PeminjamanBloc>(),
-                                    child: DialogTambahPeminjaman(
-                                      isEdit: true,
-                                      dataLama: data,
-                                      index: originalIndex,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                            if (!data.dikembalikan)
-                              IconButton(
-                                icon: const Icon(Icons.check_circle,
-                                    color: Colors.green),
-                                onPressed: () {
-                                  context
-                                      .read<PeminjamanBloc>()
-                                      .add(TandaiDikembalikan(originalIndex));
-                                },
-                              ),
-                            IconButton(
-                              icon: const Icon(Icons.delete, color: Colors.red),
-                              onPressed: () {
-                                context
-                                    .read<PeminjamanBloc>()
-                                    .add(HapusPeminjaman(originalIndex));
-                              },
-                            ),
-                          ],
-                        ),
-                      ],
+                    IconButton(
+                      icon: const Icon(Icons.delete),
+                      tooltip: 'Hapus',
+                      onPressed: () {
+                        context.read<PeminjamanBloc>().add(
+                          HapusPeminjaman(index),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -206,17 +100,47 @@ class _RiwayatPeminjamanPageState extends State<RiwayatPeminjamanPage> {
         },
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          showDialog(
+        onPressed: () async {
+          final result = await showDialog<PeminjamanModel>(
             context: context,
-            builder: (context) => BlocProvider.value(
-              value: context.read<PeminjamanBloc>(),
-              child: const DialogTambahPeminjaman(),
-            ),
+            builder: (_) => const DialogTambahPeminjaman(),
           );
+          if (result != null) {
+            context.read<PeminjamanBloc>().add(TambahPeminjaman(result));
+          }
         },
         child: const Icon(Icons.add),
       ),
     );
+  }
+
+  Future<pw.Document> generatePDF(List<PeminjamanModel> data) async {
+    final pdf = pw.Document();
+
+    pdf.addPage(
+      pw.MultiPage(
+        build: (context) => [
+          pw.Center(
+            child: pw.Text('Riwayat Peminjaman Barang',
+              style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+            ),
+          ),
+          pw.SizedBox(height: 20),
+          pw.Table.fromTextArray(
+            headers: ['Nama', 'Barang', 'Jumlah', 'Pinjam', 'Kembali', 'Status'],
+            data: data.map((item) => [
+              item.nama,
+              item.barang,
+              item.jumlah.toString(),
+              DateFormat.yMMMd().format(item.tanggalPinjam),
+              DateFormat.yMMMd().format(item.tanggalKembali),
+              item.dikembalikan ? 'Dikembalikan' : 'Belum'
+            ]).toList(),
+          ),
+        ],
+      ),
+    );
+
+    return pdf;
   }
 }

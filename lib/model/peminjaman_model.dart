@@ -1,6 +1,7 @@
 class PeminjamanModel {
   final String nama;
   final String barang;
+  final int jumlah; // ✅ tambahkan ini
   final DateTime tanggalPinjam;
   final DateTime tanggalKembali;
   final String fileSurat;
@@ -9,6 +10,7 @@ class PeminjamanModel {
   PeminjamanModel({
     required this.nama,
     required this.barang,
+    required this.jumlah, // ✅ wajib diisi
     required this.tanggalPinjam,
     required this.tanggalKembali,
     required this.fileSurat,
@@ -19,6 +21,7 @@ class PeminjamanModel {
     return PeminjamanModel(
       nama: json['nama'],
       barang: json['barang'],
+      jumlah: json['jumlah'], // ✅ ambil dari JSON
       tanggalPinjam: DateTime.parse(json['tanggalPinjam']),
       tanggalKembali: DateTime.parse(json['tanggalKembali']),
       fileSurat: json['fileSurat'],
@@ -29,16 +32,17 @@ class PeminjamanModel {
   Map<String, dynamic> toJson() => {
     'nama': nama,
     'barang': barang,
+    'jumlah': jumlah, // ✅ simpan ke JSON
     'tanggalPinjam': tanggalPinjam.toIso8601String(),
     'tanggalKembali': tanggalKembali.toIso8601String(),
     'fileSurat': fileSurat,
     'dikembalikan': dikembalikan,
   };
 
-  /// Tambahkan ini:
   PeminjamanModel copyWith({
     String? nama,
     String? barang,
+    int? jumlah, // ✅ tambahkan di copyWith
     DateTime? tanggalPinjam,
     DateTime? tanggalKembali,
     String? fileSurat,
@@ -47,6 +51,7 @@ class PeminjamanModel {
     return PeminjamanModel(
       nama: nama ?? this.nama,
       barang: barang ?? this.barang,
+      jumlah: jumlah ?? this.jumlah, // ✅
       tanggalPinjam: tanggalPinjam ?? this.tanggalPinjam,
       tanggalKembali: tanggalKembali ?? this.tanggalKembali,
       fileSurat: fileSurat ?? this.fileSurat,

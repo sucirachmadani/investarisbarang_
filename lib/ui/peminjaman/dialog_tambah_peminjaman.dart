@@ -1,200 +1,271 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
-
-import '../../bloc/peminjaman/peminjaman_bloc.dart';
-import '../../bloc/peminjaman/peminjaman_event.dart';
+import 'package:file_picker/file_picker.dart';
 import '../../model/peminjaman_model.dart';
+import '../../repo/peminjaman_repository.dart';
 
 class DialogTambahPeminjaman extends StatefulWidget {
-  final bool isEdit;
-  final PeminjamanModel? dataLama;
-  final int? index;
-
-  const DialogTambahPeminjaman({
-    super.key,
-    this.isEdit = false,
-    this.dataLama,
-    this.index,
-  });
+  final PeminjamanModel? editData;
+  const DialogTambahPeminjaman({super.key, this.editData});
 
   @override
   State<DialogTambahPeminjaman> createState() => _DialogTambahPeminjamanState();
 }
 
 class _DialogTambahPeminjamanState extends State<DialogTambahPeminjaman> {
-  final _formKey = GlobalKey<FormState>();
-  final _namaController = TextEditingController();
-  final _barangController = TextEditingController();
+  final namaController = TextEditingController();
+  final fileSuratController = TextEditingController();
+  final jumlahController = TextEditingController();
 
-  DateTime? _tanggalPinjam;
-  DateTime? _tanggalKembali;
-  String? _fileSurat;
+  String? selectedBarang;
+  DateTime? tanggalPinjam;
+  DateTime? tanggalKembali;
+
+  final repo = PeminjamanRepository();
+  final List<String> daftarBarang = ['Laptop', 'Proyektor', 'Kabel HDMI'];
 
   @override
   void initState() {
     super.initState();
-    if (widget.isEdit && widget.dataLama != null) {
-      _namaController.text = widget.dataLama!.nama;
-      _barangController.text = widget.dataLama!.barang;
-      _tanggalPinjam = widget.dataLama!.tanggalPinjam;
-      _tanggalKembali = widget.dataLama!.tanggalKembali;
-      _fileSurat = widget.dataLama!.fileSurat;
-    }
-  }
-
-  Future<void> _pickFile() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf'],
-    );
-
-    if (result != null && result.files.single.path != null) {
-      final fileName = result.files.single.name;
-      setState(() {
-        _fileSurat = fileName;
-      });
-    }
-  }
-
-  Future<void> _pickTanggal(BuildContext context, bool isPinjam) async {
-    final result = await showDatePicker(
-      context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-    );
-    if (result != null) {
-      setState(() {
-        if (isPinjam) {
-          _tanggalPinjam = result;
-        } else {
-          _tanggalKembali = result;
-        }
-      });
-    }
-  }
-
-  void _submit() {
-    if (_formKey.currentState!.validate() &&
-        _tanggalPinjam != null &&
-        _tanggalKembali != null &&
-        _fileSurat != null) {
-      final peminjaman = PeminjamanModel(
-        nama: _namaController.text,
-        barang: _barangController.text,
-        tanggalPinjam: _tanggalPinjam!,
-        tanggalKembali: _tanggalKembali!,
-        fileSurat: _fileSurat!,
-        dikembalikan: widget.dataLama?.dikembalikan ?? false,
-      );
-
-      if (widget.isEdit && widget.index != null) {
-        context.read<PeminjamanBloc>().add(
-          EditPeminjaman(index: widget.index!, dataBaru: peminjaman),
-        );
-      } else {
-        context.read<PeminjamanBloc>().add(TambahPeminjaman(peminjaman));
-      }
-
-
-      Navigator.of(context).pop();
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Lengkapi semua data, termasuk tanggal dan file surat PDF!"),
-        ),
-      );
+    final data = widget.editData;
+    if (data != null) {
+      namaController.text = data.nama;
+      selectedBarang = data.barang;
+      fileSuratController.text = data.fileSurat;
+      jumlahController.text = data.jumlah.toString();
+      tanggalPinjam = data.tanggalPinjam;
+      tanggalKembali = data.tanggalKembali;
     }
   }
 
   @override
   void dispose() {
-    _namaController.dispose();
-    _barangController.dispose();
+    namaController.dispose();
+    fileSuratController.dispose();
+    jumlahController.dispose();
     super.dispose();
+  }
+
+  /// Fungsi untuk memilih file (opsional)
+  Future<void> _pickFile() async {
+    FilePickerResult? result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'doc', 'docx', 'jpg', 'png'],
+    );
+
+    if (result != null) {
+      setState(() {
+        fileSuratController.text = result.files.single.path ?? '';
+      });
+      debugPrint("File dipilih: ${fileSuratController.text}");
+    }
+  }
+
+  void _simpan() {
+    if (namaController.text.isEmpty ||
+        selectedBarang == null ||
+        jumlahController.text.isEmpty ||
+        tanggalPinjam == null ||
+        tanggalKembali == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Nama, Barang, Jumlah, dan Tanggal wajib diisi!")),
+      );
+      return;
+    }
+
+    final jumlah = int.tryParse(jumlahController.text);
+    if (jumlah == null || jumlah <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Jumlah harus berupa angka positif')),
+      );
+      return;
+    }
+
+    final stokTersedia = repo.getStok(selectedBarang!);
+    final jumlahLama = widget.editData?.jumlah ?? 0;
+    final stokDiperiksa = stokTersedia + jumlahLama;
+
+    if (jumlah > stokDiperiksa) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Stok tidak cukup untuk jumlah tersebut! (tersisa: $stokTersedia)',
+          ),
+        ),
+      );
+      return;
+    }
+
+    // Buat data peminjaman baru
+    final data = PeminjamanModel(
+      nama: namaController.text,
+      barang: selectedBarang!,
+      jumlah: jumlah,
+      tanggalPinjam: tanggalPinjam!,
+      tanggalKembali: tanggalKembali!,
+      fileSurat: fileSuratController.text, // opsional (boleh kosong)
+      dikembalikan: widget.editData?.dikembalikan ?? false,
+    );
+
+    Navigator.pop(context, data);
   }
 
   @override
   Widget build(BuildContext context) {
+    final currentStok =
+    selectedBarang != null ? repo.getStok(selectedBarang!) : null;
+
     return AlertDialog(
-      title: Text(widget.isEdit ? 'Edit Peminjaman' : 'Tambah Peminjaman'),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _namaController,
-                decoration: const InputDecoration(labelText: 'Nama Peminjam'),
-                validator: (val) => val == null || val.isEmpty ? 'Wajib diisi' : null,
-              ),
-              TextFormField(
-                controller: _barangController,
-                decoration: const InputDecoration(labelText: 'Nama Barang'),
-                validator: (val) => val == null || val.isEmpty ? 'Wajib diisi' : null,
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _tanggalPinjam == null
-                          ? 'Tanggal Pinjam: -'
-                          : 'Tanggal Pinjam: ${DateFormat.yMMMd().format(_tanggalPinjam!)}',
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.calendar_today),
-                    onPressed: () => _pickTanggal(context, true),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _tanggalKembali == null
-                          ? 'Tanggal Kembali: -'
-                          : 'Tanggal Kembali: ${DateFormat.yMMMd().format(_tanggalKembali!)}',
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.calendar_today),
-                    onPressed: () => _pickTanggal(context, false),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _fileSurat == null
-                          ? 'Belum pilih file surat'
-                          : 'File: $_fileSurat',
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.upload_file),
-                    onPressed: _pickFile,
-                  ),
-                ],
-              ),
-            ],
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+      ),
+      title: Row(
+        children: [
+          Icon(
+            widget.editData != null ? Icons.edit : Icons.add_circle,
+            color: Colors.blue,
           ),
+          const SizedBox(width: 8),
+          Text(
+            widget.editData != null ? 'Edit Peminjaman' : 'Tambah Peminjaman',
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.blue,
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: namaController,
+              decoration: const InputDecoration(
+                labelText: 'Nama',
+                prefixIcon: Icon(Icons.person, color: Colors.blue),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: selectedBarang,
+              decoration: const InputDecoration(
+                labelText: 'Pilih Barang',
+                prefixIcon: Icon(Icons.devices_other, color: Colors.blue),
+                border: OutlineInputBorder(),
+              ),
+              items: daftarBarang.map((barang) {
+                return DropdownMenuItem(value: barang, child: Text(barang));
+              }).toList(),
+              onChanged: (value) {
+                setState(() {
+                  selectedBarang = value;
+                });
+              },
+            ),
+            if (currentStok != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8.0),
+                child: Text(
+                  'Stok tersedia: $currentStok',
+                  style: const TextStyle(fontSize: 14, color: Colors.green),
+                ),
+              ),
+
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    fileSuratController.text.isEmpty
+                        ? "Belum ada file dipilih (opsional)"
+                        : fileSuratController.text.split('/').last,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: fileSuratController.text.isEmpty
+                          ? Colors.grey
+                          : Colors.black,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.attach_file, color: Colors.blue),
+                  onPressed: _pickFile,
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 12),
+            TextField(
+              controller: jumlahController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Jumlah',
+                prefixIcon: Icon(Icons.numbers, color: Colors.blue),
+                border: OutlineInputBorder(),
+              ),
+            ),
+
+            const SizedBox(height: 12),
+            ListTile(
+              leading: const Icon(Icons.date_range, color: Colors.blue),
+              title: Text(
+                tanggalPinjam != null
+                    ? 'Tanggal Pinjam: ${DateFormat.yMMMd().format(tanggalPinjam!)}'
+                    : 'Pilih Tanggal Pinjam',
+              ),
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: tanggalPinjam ?? DateTime.now(),
+                  firstDate: DateTime(2000),
+                  lastDate: DateTime(2100),
+                );
+                if (picked != null) setState(() => tanggalPinjam = picked);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.event_available, color: Colors.blue),
+              title: Text(
+                tanggalKembali != null
+                    ? 'Tanggal Kembali: ${DateFormat.yMMMd().format(tanggalKembali!)}'
+                    : 'Pilih Tanggal Kembali',
+              ),
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: tanggalKembali ?? DateTime.now(),
+                  firstDate: DateTime(2000),
+                  lastDate: DateTime(2100),
+                );
+                if (picked != null) setState(() => tanggalKembali = picked);
+              },
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
+          onPressed: () => Navigator.pop(context),
+          child: const Text(
+            'Batal',
+            style: TextStyle(color: Colors.grey),
+          ),
         ),
-        ElevatedButton(
-          onPressed: _submit,
-          child: Text(widget.isEdit ? 'Update' : 'Simpan'),
+        ElevatedButton.icon(
+          onPressed: _simpan,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.blue,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          ),
+          icon: const Icon(Icons.save),
+          label: const Text('Simpan'),
         ),
       ],
     );

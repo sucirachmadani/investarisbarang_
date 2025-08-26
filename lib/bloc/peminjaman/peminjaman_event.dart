@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
 import '../../model/peminjaman_model.dart';
+import '../../model/barang_model.dart';
 
-/// Event dasar
 abstract class PeminjamanEvent extends Equatable {
   const PeminjamanEvent();
 
@@ -9,37 +9,35 @@ abstract class PeminjamanEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-/// Event untuk memuat data peminjaman
 class LoadPeminjaman extends PeminjamanEvent {}
 
-/// Event untuk menambahkan data peminjaman
 class TambahPeminjaman extends PeminjamanEvent {
   final PeminjamanModel data;
+
   const TambahPeminjaman(this.data);
 
   @override
   List<Object?> get props => [data];
 }
 
-/// Event untuk menghapus data berdasarkan index
 class HapusPeminjaman extends PeminjamanEvent {
   final int index;
+
   const HapusPeminjaman(this.index);
 
   @override
   List<Object?> get props => [index];
 }
 
-/// Event untuk menandai barang sudah dikembalikan
 class TandaiDikembalikan extends PeminjamanEvent {
   final int index;
+
   const TandaiDikembalikan(this.index);
 
   @override
   List<Object?> get props => [index];
 }
 
-/// Event untuk mengedit data peminjaman berdasarkan index
 class EditPeminjaman extends PeminjamanEvent {
   final int index;
   final PeminjamanModel dataBaru;
@@ -61,4 +59,19 @@ class FilterPeminjaman extends PeminjamanEvent {
 
   @override
   List<Object?> get props => [searchQuery, filterStatus];
+}
+
+// Tambahan Event (opsional tergantung implementasi stok barang)
+
+/// Untuk me-load ulang daftar barang dari sumber data (SharedPreferences misalnya)
+class LoadBarang extends PeminjamanEvent {}
+
+/// Untuk menyimpan perubahan pada stok barang (opsional)
+class SimpanBarang extends PeminjamanEvent {
+  final List<BarangModel> barangList;
+
+  const SimpanBarang(this.barangList);
+
+  @override
+  List<Object?> get props => [barangList];
 }
